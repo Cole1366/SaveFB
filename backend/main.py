@@ -68,7 +68,7 @@ class ExtractResponse(BaseModel):
     success: bool = True
     title: str
     thumbnail: str | None
-    duration: int | None
+    duration: float | None
     formats: list[VideoFormat]
 
 

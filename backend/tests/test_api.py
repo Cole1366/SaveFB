@@ -6,6 +6,7 @@ from fastapi import HTTPException
 
 from backend.main import (
     ExtractRequest,
+    ExtractResponse,
     FacebookRedirectHandler,
     FacebookUrllibRH,
     FacebookYoutubeDL,
@@ -204,6 +205,27 @@ class ExtractEndpointTests(unittest.TestCase):
             asyncio.run(extract(ExtractRequest(url="https://attacker.example/video"), request))
 
         self.assertEqual(raised.exception.status_code, 422)
+
+    def test_extract_response_accepts_fractional_video_duration(self):
+        response = ExtractResponse.model_validate(
+            {
+                "success": True,
+                "title": "Public video",
+                "thumbnail": None,
+                "duration": 16.725,
+                "formats": [
+                    {
+                        "format_id": "hd",
+                        "quality": "HD",
+                        "extension": "mp4",
+                        "filesize": None,
+                        "url": "https://video.example.fbcdn.net/video",
+                    }
+                ],
+            }
+        )
+
+        self.assertEqual(response.duration, 16.725)
 
 
 if __name__ == "__main__":
