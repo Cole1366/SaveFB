@@ -58,13 +58,13 @@ The backend tests cover host validation, metadata-only extraction, and format fi
 3. Keep `NEXT_PUBLIC_API_BASE_URL` unset in Vercel. The `/api/*` rewrite routes to FastAPI, and all other paths route to Next.js.
 4. Deploy, then verify `/api/health` and test with a public video you are authorized to download.
 
-`backend/main.py` is the Python ASGI entrypoint; `backend/requirements.txt` supplies its dependencies. The Python function is limited to 10 seconds by the service configuration, with extraction itself capped at 8 seconds. The function only extracts metadata and returns temporary direct format links; it does not proxy or persist video bytes. The browser downloads from the video host, so those links can expire or be blocked by the host.
+`backend/main.py` is the Python ASGI entrypoint; `backend/requirements.txt` supplies its dependencies. Extraction is capped at 8 seconds. Clicking **Download** refreshes the selected Facebook format and streams it to the browser with an attachment header, so it downloads as a file instead of opening the browser video player. The server does not permanently store video bytes. Vercel's Python function is configured for up to 300 seconds to allow the stream to finish.
 
 ## Hosting and security limitations
 
 - Video extraction depends on Facebook and `yt-dlp` behavior and is not guaranteed. No credentials, cookies, or private-video access are supported.
 - The in-memory rate limit (8 requests per minute per observed client address) is per running function instance. Serverless instances do not share counters; robust global rate limiting would require shared storage.
-- The Vercel Python function has finite execution time and package/runtime limits. This configuration intentionally fails fast; extraction may time out on slow or changed upstream responses. Large media is intentionally not streamed through the function. Verify current limits for the Vercel plan before deployment.
+- The Vercel Python function has finite execution time and package/runtime limits. Extraction may time out on slow or changed upstream responses. Downloads stream through the function and can fail if a transfer exceeds the 300-second Hobby plan limit or the upstream host interrupts it. Streaming uses serverless bandwidth and does not create permanent storage.
 - The selected Python runtime package directories total about 28 MiB in the local environment; Vercel documents a 500 MiB standard uncompressed Python function bundle limit. The final deployed bundle size can differ.
 - The API accepts HTTPS URLs only from a small exact Facebook hostname allowlist, rejects custom ports and embedded credentials, applies network timeouts, and never invokes a shell. Outbound yt-dlp requests and redirects are also restricted to HTTPS Facebook and Facebook media-host domains.
 - This is an independent service and is not affiliated with Meta or Facebook. Users are responsible for rights and platform terms.

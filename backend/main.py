@@ -1,15 +1,18 @@
 import asyncio
 import logging
+import re
 import threading
 import time
+import urllib.error
 import urllib.request
 from collections import defaultdict, deque
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import yt_dlp
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
 from yt_dlp.networking._urllib import (
     DataHandler,
     FTPHandler,
@@ -70,6 +73,32 @@ class ExtractResponse(BaseModel):
     thumbnail: str | None
     duration: float | None
     formats: list[VideoFormat]
+
+
+def _read_video_chunks(response):
+    try:
+        while True:
+            chunk = response.read(128 * 1024)
+            if not chunk:
+                break
+            yield chunk
+    finally:
+        response.close()
+
+
+def _open_video_stream(url: str, user_agent: str | None, referer: str):
+    if not is_safe_facebook_network_url(url):
+        raise ValueError("Video URL is not an allowed Facebook media host.")
+
+    headers = {"Referer": validate_facebook_url(referer)}
+    if user_agent and "\r" not in user_agent and "\n" not in user_agent:
+        headers["User-Agent"] = user_agent[:512]
+    request = urllib.request.Request(url, headers=headers)
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        FacebookRedirectHandler(),
+    )
+    return opener.open(request, timeout=4)
 
 
 def is_safe_facebook_network_url(value: str) -> bool:
@@ -322,3 +351,101 @@ async def extract(body: ExtractRequest, request: Request) -> ExtractResponse:
         ) from exc
 
     return ExtractResponse.model_validate(result)
+
+
+@app.post("/api/download")
+async def download(request: Request) -> StreamingResponse:
+    client_key = request.client.host if request.client else "unknown"
+    enforce_rate_limit(client_key)
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "application/x-www-form-urlencoded":
+        raise HTTPException(status_code=415, detail="Submit a video link and quality to download.")
+
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > 4096:
+            raise HTTPException(status_code=413, detail="Download request is too large.")
+
+    try:
+        fields = parse_qs(body.decode("utf-8"), keep_blank_values=True, max_num_fields=2)
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Download request is invalid.") from exc
+
+    if set(fields) != {"url", "format_id"} or any(len(values) != 1 for values in fields.values()):
+        raise HTTPException(status_code=422, detail="Provide one Facebook link and one video quality.")
+
+    url = validate_facebook_url(fields["url"][0])
+    format_id = fields["format_id"][0]
+    if not format_id or len(format_id) > 128:
+        raise HTTPException(status_code=422, detail="Choose a valid video quality.")
+
+    try:
+        result = await asyncio.wait_for(
+            run_in_threadpool(_extract_video, url),
+            timeout=EXTRACTION_TIMEOUT_SECONDS,
+        )
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(
+            status_code=504,
+            detail="Facebook took too long to prepare the download. Please try again.",
+        ) from exc
+    except (DownloadError, ValueError) as exc:
+        logger.info("Download metadata lookup rejected: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=502,
+            detail="Could not prepare this video for download. Please find the video again.",
+        ) from exc
+
+    selected_format = next(
+        (item for item in result["formats"] if item["format_id"] == format_id),
+        None,
+    )
+    if selected_format is None:
+        raise HTTPException(
+            status_code=409,
+            detail="That quality is no longer available. Find the video again.",
+        )
+
+    extension = selected_format["extension"].lower()
+    if re.fullmatch(r"[a-z0-9]{1,8}", extension) is None:
+        raise HTTPException(status_code=502, detail="This video format cannot be downloaded.")
+
+    try:
+        upstream = await run_in_threadpool(
+            _open_video_stream,
+            selected_format["url"],
+            request.headers.get("user-agent"),
+            url,
+        )
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        logger.info("Video stream could not be opened: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=502,
+            detail="Facebook could not start this download. Find the video again and retry.",
+        ) from exc
+    except Exception as exc:
+        logger.exception("Unexpected video download stream failure")
+        raise HTTPException(
+            status_code=502,
+            detail="Could not start this video download. Please try again.",
+        ) from exc
+
+    media_type = {
+        "mp4": "video/mp4",
+        "webm": "video/webm",
+    }.get(extension, "application/octet-stream")
+    headers = {
+        "Content-Disposition": f'attachment; filename="SaveFB-video.{extension}"',
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+    }
+    content_length = upstream.headers.get("Content-Length")
+    if content_length and content_length.isdigit():
+        headers["Content-Length"] = content_length
+
+    return StreamingResponse(
+        _read_video_chunks(upstream),
+        media_type=media_type,
+        headers=headers,
+    )

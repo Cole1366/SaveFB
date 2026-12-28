@@ -12,11 +12,16 @@ from backend.main import (
     FacebookYoutubeDL,
     RATE_LIMIT_REQUESTS,
     _extract_video,
+    download,
     extract,
     enforce_rate_limit,
     is_safe_facebook_network_url,
     validate_facebook_url,
 )
+
+
+async def _request_body(body):
+    return {"type": "http.request", "body": body, "more_body": False}
 
 
 class FacebookUrlValidationTests(unittest.TestCase):
@@ -226,6 +231,70 @@ class ExtractEndpointTests(unittest.TestCase):
         )
 
         self.assertEqual(response.duration, 16.725)
+
+    def test_download_endpoint_streams_selected_format_as_attachment(self):
+        from starlette.requests import Request
+
+        payload = b"fake-mp4-stream"
+
+        class FakeUpstream:
+            headers = {"Content-Length": str(len(payload))}
+
+            def __init__(self):
+                self.remaining = payload
+                self.closed = False
+
+            def read(self, size):
+                chunk, self.remaining = self.remaining[:size], self.remaining[size:]
+                return chunk
+
+            def close(self):
+                self.closed = True
+
+        upstream = FakeUpstream()
+        body = b"url=https%3A%2F%2Fweb.facebook.com%2Fshare%2Fv%2F123%2F&format_id=hd"
+        request = Request(
+            {
+                "type": "http",
+                "method": "POST",
+                "path": "/api/download",
+                "headers": [
+                    (b"content-type", b"application/x-www-form-urlencoded"),
+                    (b"user-agent", b"SaveFB test browser"),
+                ],
+                "client": ("192.0.2.44", 1234),
+            },
+            receive=lambda: _request_body(body),
+        )
+
+        async def collect(response):
+            return b"".join([chunk async for chunk in response.body_iterator])
+
+        with (
+            patch(
+                "backend.main._extract_video",
+                return_value={
+                    "formats": [
+                        {
+                            "format_id": "hd",
+                            "extension": "mp4",
+                            "url": "https://video.example.fbcdn.net/video",
+                        }
+                    ]
+                },
+            ),
+            patch("backend.main._open_video_stream", return_value=upstream) as open_stream,
+        ):
+            response = asyncio.run(download(request))
+            streamed_bytes = asyncio.run(collect(response))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["content-disposition"], 'attachment; filename="SaveFB-video.mp4"')
+        self.assertEqual(response.headers["content-type"], "video/mp4")
+        self.assertEqual(open_stream.call_args.args[1], "SaveFB test browser")
+        self.assertEqual(open_stream.call_args.args[2], "https://web.facebook.com/share/v/123/")
+        self.assertEqual(streamed_bytes, payload)
+        self.assertTrue(upstream.closed)
 
 
 if __name__ == "__main__":

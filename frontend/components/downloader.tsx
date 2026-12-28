@@ -91,7 +91,6 @@ export function Downloader() {
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [pasteNote, setPasteNote] = useState("");
-  const [downloadNotice, setDownloadNotice] = useState("");
 
   const selectedFormat =
     video?.formats.find((item) => item.format_id === selectedFormatId) ??
@@ -116,22 +115,11 @@ export function Downloader() {
     event.preventDefault();
     setError("");
     setPasteNote("");
-    setDownloadNotice("");
     setVideo(null);
 
     if (!isValidFacebookUrl(url)) {
       setError("Enter a valid HTTPS link from Facebook or fb.watch.");
       return;
-    }
-
-    const downloadTab = window.open("about:blank", "_blank");
-    if (downloadTab) {
-      downloadTab.opener = null;
-      downloadTab.document.title = "Preparing video | SaveFB";
-      const message = downloadTab.document.createElement("p");
-      message.textContent =
-        "SaveFB is finding the best available quality. This tab will open the video when ready.";
-      downloadTab.document.body.replaceChildren(message);
     }
 
     setIsLoading(true);
@@ -160,23 +148,9 @@ export function Downloader() {
       }
 
       const result = payload as VideoInfo;
-      const bestFormat = result.formats[0];
       setVideo(result);
-      setSelectedFormatId(bestFormat.format_id);
-      if (downloadTab && !downloadTab.closed) {
-        downloadTab.location.replace(bestFormat.url);
-        setDownloadNotice(
-          `Opening ${bestFormat.quality} ${bestFormat.extension.toUpperCase()} in a new tab. If it plays inline, use your browser’s download control.`,
-        );
-      } else {
-        setDownloadNotice(
-          "Your browser blocked the automatic download tab. Choose a format below to open it.",
-        );
-      }
+      setSelectedFormatId(result.formats[0].format_id);
     } catch (requestError) {
-      if (downloadTab && !downloadTab.closed) {
-        downloadTab.close();
-      }
       if (requestError instanceof DOMException && requestError.name === "AbortError") {
         setError("The request timed out. Please try again in a moment.");
       } else if (requestError instanceof TypeError) {
@@ -194,12 +168,38 @@ export function Downloader() {
     }
   }
 
+  function startDownload() {
+    if (!selectedFormat) return;
+
+    const apiBase =
+      process.env.NEXT_PUBLIC_API_BASE_URL ||
+      (process.env.NODE_ENV === "development" ? "http://127.0.0.1:8000" : "");
+    const form = document.createElement("form");
+    form.method = "POST";
+    form.action = `${apiBase}/api/download`;
+    form.target = "_self";
+
+    for (const [name, value] of [
+      ["url", url.trim()],
+      ["format_id", selectedFormat.format_id],
+    ]) {
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = name;
+      input.value = value;
+      form.append(input);
+    }
+
+    document.body.append(form);
+    form.submit();
+    form.remove();
+  }
+
   function clearForm() {
     setUrl("");
     setVideo(null);
     setError("");
     setPasteNote("");
-    setDownloadNotice("");
     setSelectedFormatId("");
   }
 
@@ -221,7 +221,6 @@ export function Downloader() {
               onChange={(event) => {
                 setUrl(event.target.value);
                 setError("");
-                setDownloadNotice("");
               }}
               aria-invalid={Boolean(error)}
               aria-describedby={error ? "url-error" : "url-help"}
@@ -256,7 +255,7 @@ export function Downloader() {
             ) : (
               <>
                 <Download size={18} />
-                Find & download
+                Find video
               </>
             )}
           </Button>
@@ -268,11 +267,10 @@ export function Downloader() {
           </p>
         ) : (
           <p id="url-help" className="mt-3 text-left text-xs leading-5 text-slate-500 dark:text-slate-400">
-            Find & download opens the best available quality. Only use public videos you own or have permission to save.
+            Only public videos you own or have permission to download. No login or cookies needed.
           </p>
         )}
         {pasteNote && <p role="status" className="mt-2 text-left text-xs text-slate-500 dark:text-slate-400">{pasteNote}</p>}
-        {downloadNotice && <p role="status" className="mt-2 text-left text-xs text-slate-600 dark:text-slate-400">{downloadNotice}</p>}
       </form>
 
       <AnimatePresence mode="wait">
@@ -353,19 +351,19 @@ export function Downloader() {
                     </select>
                   </label>
                   <div className="flex items-end">
-                    <a
-                      href={selectedFormat.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-100 sm:w-auto"
+                    <Button
+                      type="button"
+                      onClick={startDownload}
+                      size="md"
+                      className="h-11 w-full sm:w-auto"
                     >
                       <Download size={17} />
                       Download
-                    </a>
+                    </Button>
                   </div>
                 </div>
                 <p className="mt-3 text-xs leading-5 text-slate-500 dark:text-slate-400">
-                  The video is served directly from Facebook. Download links may expire; retrieve the link again if needed.
+                  Download streams your selected format as a file instead of opening the video player. If the link expires, find the video again.
                 </p>
               </div>
             </div>

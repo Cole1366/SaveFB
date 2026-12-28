@@ -120,7 +120,7 @@ export default function Home() {
             {[
               { number: "01", icon: Facebook, title: "Copy a video link", body: "Open a public Facebook video or Reel and copy its link." },
               { number: "02", icon: Link2, title: "Paste it in SaveFB", body: "Add the link above. We check that it’s a supported Facebook URL." },
-              { number: "03", icon: ArrowDownToLine, title: "Get the best available quality", body: "SaveFB opens the best available format automatically. Choose a different quality from the results if needed." },
+              { number: "03", icon: ArrowDownToLine, title: "Select and download", body: "Choose an available quality and click Download to save the video as a file." },
             ].map(({ number, icon: Icon, title, body }) => (
               <article key={number} className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
                 <div className="flex items-center justify-between">
