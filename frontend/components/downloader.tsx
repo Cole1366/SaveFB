@@ -91,6 +91,7 @@ export function Downloader() {
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [pasteNote, setPasteNote] = useState("");
+  const [downloadNotice, setDownloadNotice] = useState("");
 
   const selectedFormat =
     video?.formats.find((item) => item.format_id === selectedFormatId) ??
@@ -115,11 +116,22 @@ export function Downloader() {
     event.preventDefault();
     setError("");
     setPasteNote("");
+    setDownloadNotice("");
     setVideo(null);
 
     if (!isValidFacebookUrl(url)) {
       setError("Enter a valid HTTPS link from Facebook or fb.watch.");
       return;
+    }
+
+    const downloadTab = window.open("about:blank", "_blank");
+    if (downloadTab) {
+      downloadTab.opener = null;
+      downloadTab.document.title = "Preparing video | SaveFB";
+      const message = downloadTab.document.createElement("p");
+      message.textContent =
+        "SaveFB is finding the best available quality. This tab will open the video when ready.";
+      downloadTab.document.body.replaceChildren(message);
     }
 
     setIsLoading(true);
@@ -148,9 +160,23 @@ export function Downloader() {
       }
 
       const result = payload as VideoInfo;
+      const bestFormat = result.formats[0];
       setVideo(result);
-      setSelectedFormatId(result.formats[0].format_id);
+      setSelectedFormatId(bestFormat.format_id);
+      if (downloadTab && !downloadTab.closed) {
+        downloadTab.location.replace(bestFormat.url);
+        setDownloadNotice(
+          `Opening ${bestFormat.quality} ${bestFormat.extension.toUpperCase()} in a new tab. If it plays inline, use your browser’s download control.`,
+        );
+      } else {
+        setDownloadNotice(
+          "Your browser blocked the automatic download tab. Choose a format below to open it.",
+        );
+      }
     } catch (requestError) {
+      if (downloadTab && !downloadTab.closed) {
+        downloadTab.close();
+      }
       if (requestError instanceof DOMException && requestError.name === "AbortError") {
         setError("The request timed out. Please try again in a moment.");
       } else if (requestError instanceof TypeError) {
@@ -173,6 +199,7 @@ export function Downloader() {
     setVideo(null);
     setError("");
     setPasteNote("");
+    setDownloadNotice("");
     setSelectedFormatId("");
   }
 
@@ -194,6 +221,7 @@ export function Downloader() {
               onChange={(event) => {
                 setUrl(event.target.value);
                 setError("");
+                setDownloadNotice("");
               }}
               aria-invalid={Boolean(error)}
               aria-describedby={error ? "url-error" : "url-help"}
@@ -228,7 +256,7 @@ export function Downloader() {
             ) : (
               <>
                 <Download size={18} />
-                Find video
+                Find & download
               </>
             )}
           </Button>
@@ -240,10 +268,11 @@ export function Downloader() {
           </p>
         ) : (
           <p id="url-help" className="mt-3 text-left text-xs leading-5 text-slate-500 dark:text-slate-400">
-            Only public videos you own or have permission to download. No login or cookies needed.
+            Find & download opens the best available quality. Only use public videos you own or have permission to save.
           </p>
         )}
         {pasteNote && <p role="status" className="mt-2 text-left text-xs text-slate-500 dark:text-slate-400">{pasteNote}</p>}
+        {downloadNotice && <p role="status" className="mt-2 text-left text-xs text-slate-600 dark:text-slate-400">{downloadNotice}</p>}
       </form>
 
       <AnimatePresence mode="wait">
