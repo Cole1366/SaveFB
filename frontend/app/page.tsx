@@ -8,7 +8,6 @@ import {
   FileVideo2,
   Link2,
   Mail,
-  MessageCircle,
   LockKeyhole,
   MonitorSmartphone,
   ShieldCheck,
@@ -189,14 +188,6 @@ export default function Home() {
           <div className="flex flex-wrap gap-x-5 gap-y-2 text-slate-600 dark:text-slate-400">
             <a className="inline-flex items-center gap-1.5 hover:text-blue-700 dark:hover:text-blue-300" href="mailto:colethirteen9@gmail.com">
               <Mail size={14} /> Email support
-            </a>
-            <a
-              className="inline-flex items-center gap-1.5 hover:text-blue-700 dark:hover:text-blue-300"
-              href="https://wa.me/265881230240"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <MessageCircle size={14} /> WhatsApp
             </a>
           </div>
           <p className="max-w-sm text-xs leading-5 text-slate-500 dark:text-slate-500">
