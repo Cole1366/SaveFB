@@ -212,7 +212,17 @@ def _extract_video(url: str) -> dict[str, Any]:
         video_codec = item.get("vcodec")
         audio_codec = item.get("acodec")
         direct_url = item.get("url")
-        if not direct_url or video_codec in (None, "none") or audio_codec in (None, "none"):
+        has_muxed_codecs = (
+            video_codec not in (None, "none")
+            and audio_codec not in (None, "none")
+        )
+        is_facebook_progressive_format = (
+            video_codec is None
+            and audio_codec is None
+            and item.get("format_id") in ("sd", "hd")
+            and item.get("ext") == "mp4"
+        )
+        if not direct_url or not (has_muxed_codecs or is_facebook_progressive_format):
             continue
         if not is_safe_facebook_network_url(str(direct_url)):
             logger.info("Skipping video format with a non-Facebook media URL")
@@ -220,7 +230,14 @@ def _extract_video(url: str) -> dict[str, Any]:
 
         extension = item.get("ext") or "mp4"
         height = item.get("height")
-        quality = f"{height}p" if height else item.get("format_note") or item.get("format_id")
+        quality = (
+            f"{height}p"
+            if height
+            else {"hd": "HD", "sd": "SD"}.get(
+                item.get("format_id"),
+                item.get("format_note") or item.get("format_id"),
+            )
+        )
         key = (str(quality), str(extension), str(item.get("format_id")))
         if key in seen:
             continue
@@ -241,7 +258,9 @@ def _extract_video(url: str) -> dict[str, Any]:
     formats.sort(
         key=lambda item: (
             item.extension != "mp4",
-            -int(item.quality[:-1]) if item.quality.endswith("p") and item.quality[:-1].isdigit() else 0,
+            -int(item.quality[:-1])
+            if item.quality.endswith("p") and item.quality[:-1].isdigit()
+            else {"HD": -720, "SD": -480}.get(item.quality, 0),
         )
     )
     return {

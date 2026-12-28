@@ -23,6 +23,7 @@ class FacebookUrlValidationTests(unittest.TestCase):
         for url in (
             "https://www.facebook.com/reel/12345",
             "https://m.facebook.com/watch/?v=12345",
+            "https://web.facebook.com/share/v/1CTyPY2e7Y/",
             "https://fb.watch/abc123/",
         ):
             with self.subTest(url=url):
@@ -142,6 +143,51 @@ class VideoFormatTests(unittest.TestCase):
 
         self.assertEqual([item["format_id"] for item in result["formats"]], ["mp4-muxed", "webm-muxed"])
         self.assertEqual(result["formats"][0]["quality"], "480p")
+
+    def test_includes_facebook_sd_hd_formats_without_codec_metadata(self):
+        class FakeYoutubeDL:
+            def __init__(self, _options):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def extract_info(self, _url, download):
+                if download is not False:
+                    raise AssertionError("Metadata extraction must not download the source.")
+                return {
+                    "title": "Public Facebook share video",
+                    "thumbnail": None,
+                    "duration": 12,
+                    "formats": [
+                        {
+                            "format_id": "sd",
+                            "ext": "mp4",
+                            "url": "https://video.example.fbcdn.net/sd",
+                        },
+                        {
+                            "format_id": "hd",
+                            "ext": "mp4",
+                            "url": "https://video.example.fbcdn.net/hd",
+                        },
+                        {
+                            "format_id": "audio-only",
+                            "ext": "m4a",
+                            "vcodec": "none",
+                            "acodec": "mp4a",
+                            "url": "https://video.example.fbcdn.net/audio",
+                        },
+                    ],
+                }
+
+        with patch("backend.main.FacebookYoutubeDL", FakeYoutubeDL):
+            result = _extract_video("https://web.facebook.com/share/v/1CTyPY2e7Y/")
+
+        self.assertEqual([item["format_id"] for item in result["formats"]], ["hd", "sd"])
+        self.assertEqual([item["quality"] for item in result["formats"]], ["HD", "SD"])
 
 
 class ExtractEndpointTests(unittest.TestCase):
