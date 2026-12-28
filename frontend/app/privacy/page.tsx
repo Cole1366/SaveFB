@@ -14,6 +14,7 @@ export default function PrivacyPage() {
           <p>When you submit a link, the service processes it to retrieve available video metadata and temporary format links. It does not permanently store video files. Request logs may contain technical error information needed to operate the service.</p>
           <p>Temporary download links are provided by the original video host and may expire. External sites and hosts have their own privacy policies and practices.</p>
           <p>Use SaveFB only for content you own or are authorized to download, and in compliance with applicable laws and platform terms.</p>
+          <p>For privacy questions or feedback, email <a className="font-medium text-blue-700 hover:underline dark:text-blue-300" href="mailto:colethirteen9@gmail.com">colethirteen9@gmail.com</a>.</p>
         </div>
       </article>
     </main>
